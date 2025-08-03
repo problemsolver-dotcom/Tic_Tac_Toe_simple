@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Tic Tac Toe</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <h1>Tic Tac Toe</h1>
+
+  <div id="mode-switch">
+    <button onclick="toggleMode()">Mode: <span id="modeLabel">2 Player</span></button>
+  </div>
+
+  <div class="board" id="board">
+    {% for i in range(9) %}
+    <div class="cell" data-index="{{ i }}"></div>
+    {% endfor %}
+  </div>
+
+  <h2 id="status">Player X's turn</h2>
+  <button onclick="resetGame()">Restart</button>
+
+  <!-- Sound Effects -->
+  <audio id="clickSound" src="{{ url_for('static', filename='sounds/click.mp3') }}"></audio>
+  <audio id="winSound" src="{{ url_for('static', filename='sounds/win.mp3') }}"></audio>
+  <audio id="drawSound" src="{{ url_for('static', filename='sounds/draw.mp3') }}"></audio>
+  <audio id="loseSound" src="{{ url_for('static', filename='sounds/lose.mp3') }}"></audio>
+
+  <!-- Popup Message -->
+  <div id="popup" class="popup hidden"></div>
+
+  <!-- Background Effects -->
+  <div id="particles-js"></div>
+  <script src="https://cdn.jsdelivr.net/npm/particles.js@2.0.0/particles.min.js"></script>
+  <script>
+    particlesJS("particles-js", {
+  particles: {
+    number: { value: 80 },
+    color: { value: ["#ff00cc", "#00ffe7", "#ffffff"] },
+    shape: { type: "circle" },
+    opacity: {
+      value: 0.6,
+      random: true,
+      anim: { enable: true, speed: 1, opacity_min: 0.2, sync: false }
+    },
+    size: {
+      value: 3,
+      random: true,
+      anim: { enable: true, speed: 2, size_min: 0.3, sync: false }
+    },
+    line_linked: {
+      enable: true,
+      distance: 150,
+      color: "#ffffff",
+      opacity: 0.25,
+      width: 1
+    },
+    move: {
+      enable: true,
+      speed: 1.5,
+      direction: "none",
+      random: true,
+      out_mode: "out"
+    }
+  },
+  interactivity: {
+    events: {
+      onhover: { enable: true, mode: "repulse" },
+      onclick: { enable: true, mode: "push" }
+    },
+    modes: {
+      repulse: { distance: 100 },
+      push: { particles_nb: 4 }
+    }
+  },
+  retina_detect: true
+});
+
+  </script>
+
+  <!-- Game Logic -->
+  <script>
+    const board = document.querySelectorAll('.cell');
+    const clickSound = document.getElementById('clickSound');
+    const winSound = document.getElementById('winSound');
+    const drawSound = document.getElementById('drawSound');
+    const loseSound = document.getElementById('loseSound');
+    const popup = document.getElementById('popup');
+    const modeLabel = document.getElementById('modeLabel');
+
+    let currentPlayer = 'X';
+    let gameOver = false;
+    let vsAI = false;
+
+    board.forEach(cell => {
+      cell.addEventListener('click', async () => {
+        const index = cell.dataset.index;
+        if (gameOver || cell.textContent !== '') return;
+
+        makeMove(index, currentPlayer);
+        clickSound.currentTime = 0;
+        clickSound.play();
+
+        const boardState = getBoardState();
+        const result = await checkGame(boardState, currentPlayer);
+        handleResult(result);
+
+        if (vsAI && !gameOver && currentPlayer === 'O') {
+          const aiMove = await getAIMove(boardState);
+          if (aiMove !== -1) {
+            makeMove(aiMove, 'O');
+            clickSound.currentTime = 0;
+            clickSound.play();
+
+            const newBoard = getBoardState();
+            const newResult = await checkGame(newBoard, 'O');
+            handleResult(newResult);
+          }
+        }
+      });
+    });
+
+    function makeMove(index, player) {
+      const cell = board[index];
+      cell.textContent = player;
+      currentPlayer = player === 'X' ? 'O' : 'X';
+      document.getElementById('status').textContent = `Player ${currentPlayer}'s turn`;
+    }
+
+    function getBoardState() {
+      return Array.from(board).map(cell => cell.textContent);
+    }
+
+    async function checkGame(boardState, player) {
+      const res = await fetch('/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ board: boardState, player: player })
+      });
+      return await res.json();
+    }
+
+    async function getAIMove(boardState) {
+      const res = await fetch('/ai-move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ board: boardState })
+      });
+      const data = await res.json();
+      return data.index;
+    }
+
+    function handleResult(data) {
+      if (data.winner) {
+        gameOver = true;
+        data.winCombo.forEach(i => board[i].classList.add('win'));
+
+        if (vsAI) {
+          if (data.winner === 'X') {
+            winSound.currentTime = 0;
+            winSound.play();
+            document.getElementById('status').textContent = `🎉 You Win!`;
+            showPopup("🎉 You Win!");
+          } else {
+            loseSound.currentTime = 0;
+            loseSound.play();
+            document.getElementById('status').textContent = `💻 Computer Wins!`;
+            showPopup("😵 You Lose!");
+          }
+        } else {
+          winSound.currentTime = 0;
+          winSound.play();
+          document.getElementById('status').textContent = `🎉 Player ${data.winner} wins!`;
+          showPopup(`🎉 Player ${data.winner} Wins!`);
+        }
+
+      } else if (data.is_draw) {
+        gameOver = true;
+        drawSound.currentTime = 0;
+        drawSound.play();
+
+        document.getElementById('status').textContent = `It's a draw!`;
+        showPopup(vsAI ? "🤝 It's a Draw!" : "🟰 Draw Game");
+      }
+    }
+
+    function resetGame() {
+      board.forEach(cell => {
+        cell.textContent = '';
+        cell.classList.remove('win');
+      });
+      gameOver = false;
+      currentPlayer = 'X';
+      document.getElementById('status').textContent = `Player ${currentPlayer}'s turn`;
+    }
+
+    function toggleMode() {
+      vsAI = !vsAI;
+      modeLabel.textContent = vsAI ? 'Solo (vs AI)' : '2 Player';
+      resetGame();
+    }
+
+    function showPopup(message) {
+      popup.textContent = message;
+      popup.classList.remove('hidden');
+      popup.classList.add('visible');
+      setTimeout(() => {
+        popup.classList.remove('visible');
+        popup.classList.add('hidden');
+      }, 2000);
+    }
+  </script>
+
+</body>
+</html>
